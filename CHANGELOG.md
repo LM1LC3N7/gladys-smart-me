@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-04
+
 ### Added
 
 - smart-me electricity meters through the official smart-me cloud API (HTTP
@@ -27,3 +29,6 @@ the notes of the version's GitHub Release.
 - Pace kept across restarts, pauses on 429/5xx, refused credentials stopped
   (two 8-bit tags in `/data`), `/data` read without blocking and never
   overwritten when unreadable.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-smart-me/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-smart-me/releases/tag/v0.1.1
