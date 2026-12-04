@@ -92,3 +92,7 @@
   `isRefused` is in the list, killed by a white-box test (review r1, M5).
   The fake clock throws beyond 2,000 timers in one `advance`: a mutant
   without pace fails, never hangs (review r1, I3).
+
+## Next patch
+
+- Review r2 minors (`_lots/lot28/reviews/smart-me-r2.md`): N1, if /data is lost and the first reading has no import register, the total register is chosen for good (24 h stop scenario: 1,000 kWh counted): choose the total only after several readings without import; N2, staying on the total register is only logged at `info`: add a note to the status.
