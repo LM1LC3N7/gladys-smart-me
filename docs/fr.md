@@ -1,67 +1,129 @@
-# Template de démonstration
+# smart-me
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Intégration non officielle, sans lien avec smart-me. Elle lit les compteurs
+d'électricité d'un **compte smart-me** (Suisse) par l'**API cloud
+officielle de smart-me** (`api.smart-me.com`, décrite par son fichier
+OpenAPI), avec le nom d'utilisateur et le mot de passe du portail web
+smart-me. Lecture seule : rien n'est jamais commandé, relais des compteurs
+compris.
+
+> **Jamais testé avec un vrai appareil** ni un vrai compte smart-me : elle a
+> été construite d'après la description OpenAPI officielle de l'API, contre
+> un faux serveur qui répond comme le dit cette description. Vos retours sont
+> les bienvenus.
 
 ## Ce que vous obtenez
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+Un appareil Gladys par compteur d'électricité du compte (20 au plus),
+nommé comme chez smart-me (30 caractères au plus ; « smart-me meter » et
+les quatre derniers chiffres de son numéro de série s'il n'a pas de nom) :
 
-## Configuration
+| Fonction              | Détail                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| Puissance             | W, signée comme smart-me la donne (négative en injection sur un compteur double sens) |
+| Index de consommation | kWh, **envoyé au suivi énergétique de Gladys**                                        |
+| Index tarif 1, 2      | kWh, simples capteurs                                                                 |
+| Index d'injection     | kWh, simple capteur                                                                   |
+| Puissance L1 à L3     | W, simples capteurs                                                                   |
+| Tension L1 à L3       | V                                                                                     |
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+Une fonction n'existe qu'une fois que smart-me donne sa valeur dans une
+unité connue (puissance en kW ou W, énergie en kWh ou Wh ; un compteur : une
+fois au-dessus de 0). L'eau, le gaz, la chaleur, la température, les bornes
+de recharge, les compteurs virtuels et les autres appareils smart-me sont
+comptés dans l'état, pas lus.
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+- L'**index de consommation** est le registre de soutirage (import) du
+  compteur quand il en a un, sinon son registre total (`counterReading`) ;
+  une fois le registre d'import vu, l'index ne revient pas au total (qui peut être une valeur nette) tant que l'intégration tourne ; après un redémarrage, la première lecture en décide à nouveau. Le cœur de Gladys en tire la consommation et
+  son coût. Ce n'est jamais une somme des tarifs et il ne contient jamais
+  l'injection.
+- Les registres par tarif et l'injection sont de simples capteurs (kWh dans
+  leur nom) : en index, ils seraient comptés deux fois, ou facturés. Comme
+  l'index, ils ne baissent pas : une valeur plus basse n'est pas envoyée.
 
-## Actions
+## Installation
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+1. Dans Gladys, ouvrez l'intégration et saisissez le **nom d'utilisateur**
+   (ou l'e-mail) et le **mot de passe** de votre compte smart-me (ceux de
+   <https://web.smart-me.com/>). Le mot de passe est gardé par Gladys dans sa
+   base, jamais réaffiché, et envoyé seulement à smart-me
+   (`api.smart-me.com`, en HTTPS) à chaque requête (HTTP Basic, une
+   authentification de l'API officielle).
+2. Choisissez au besoin les **minutes entre deux lectures** (1 par défaut,
+   60 au plus).
+3. Enregistrez, puis ouvrez l'onglet **Découverte** et créez les appareils
+   voulus.
 
-## Scènes
+## Fonctionnement
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+- **Une seule requête par lecture** (`GET /Devices`, tous les compteurs
+  d'un coup), une lecture par intervalle, pas plus souvent : ni après un redémarrage du conteneur (l'heure de la dernière lecture est gardée dans `/data` ; seulement si ce fichier est illisible, la première lecture part aussitôt), ni après une reconnexion, un enregistrement du formulaire,
+  l'onglet Découverte ou le bouton de test.
+- **Connexion refusée** (HTTP 401 ou 403) : l'intégration s'arrête et le
+  dit ; plus rien n'est envoyé de lui-même avec ces identifiants, même après un redémarrage (un essai après un redémarrage seulement si `/data` est illisible). Enregistrez d'autres identifiants (toujours essayés, à la
+  lecture suivante), ou cliquez sur « Tester la connexion » pour un nouvel
+  essai (pas avant l'intervalle).
+- **smart-me demande d'attendre** (HTTP 429 ou 5xx) : toutes les lectures
+  se mettent en pause, de 1 minute (doublée à chaque nouvelle réponse) à 6
+  heures (son `Retry-After` est suivi dans ces bornes), gardée au
+  redémarrage. Une panne réseau ou une réponse inattendue : nouvel essai
+  après l'intervalle, doublé jusqu'à 1 heure.
+- **Valeurs fraîches seulement** : smart-me date les valeurs de chaque
+  compteur (sa dernière connexion au cloud). La même date deux fois : rien
+  n'est renvoyé. Plus de 15 minutes sur l'horloge de smart-me : la puissance
+  et les tensions ne sont pas envoyées, les compteurs si. Plus de 2 heures,
+  ou un appareil désactivé chez smart-me : rien de lui n'est envoyé. Sans
+  date lisible de smart-me, les valeurs ne sont pas déclarées anciennes.
+- 280 valeurs par minute au plus sont envoyées à Gladys (sa limite est 300).
+- Si Gladys ne peut pas donner la configuration à une connexion, l'état le
+  dit et elle est redemandée (10 s, doublé jusqu'à 5 minutes).
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+## L'index de consommation est protégé
 
-## Tableau de bord
+Gladys compte chaque hausse d'un index en entier. Un raté (un registre à 0,
+une valeur fausse) deviendrait des milliers de kWh. Donc :
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+- 0 n'est jamais envoyé ;
+- une valeur plus basse que la précédente (une baisse) est retenue, et
+  jamais acceptée : l'index reprend seul quand le registre revient ; s'il
+  revient au-dessus de la référence après un saut accepté, il est retenu
+  comme un saut (deux clics). Un compteur vraiment remplacé ou remis à zéro :
+  supprimez son appareil et recréez-le ;
+- une hausse plus rapide que 100 kW en moyenne depuis la dernière valeur (un
+  saut) est retenue, jamais confirmée par le temps, la répétition ou un
+  redémarrage (gardée dans `/data`) ; pendant ce temps, la dernière valeur
+  acceptée est renvoyée et l'état le dit. Si cette énergie a vraiment été
+  consommée, cliquez deux fois sur **« Accepter l'index retenu »** : le
+  premier clic liste les sauts, le second (dans les 5 minutes) prend
+  exactement ces valeurs. Enregistrer la configuration n'accepte jamais
+  rien.
 
-## Dépannage
+Après 24 heures sans valeur, jusqu'à 2 400 kWh peuvent passer d'un coup (la
+marge grandit avec le temps écoulé depuis la dernière valeur).
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+Si le fichier d'état de `/data` est illisible (droits, erreur disque,
+fichier abîmé), l'intégration ne l'écrase pas, n'envoie pas l'index de
+consommation (sa garde y vit) et le relit toutes les 10 secondes ; les
+autres valeurs continuent. L'état le dit.
+
+## Vie privée
+
+`/data/smart-me-state.json` garde l'heure de la dernière lecture, une pause,
+deux marques de 8 bits des identifiants refusés seulement (effacées au
+premier succès ; deux identifiants différents les partagent une fois sur
+65 536 : après un redémarrage, le bouton de test ou un nouvel
+enregistrement les essaie alors), et la référence de chaque index de
+consommation sous une clé salée. Jamais le mot de passe, le nom
+d'utilisateur, un numéro de série ni un identifiant d'appareil. Les journaux
+et l'état ne contiennent que nos propres mots.
+
+## Limites
+
+- Compteurs d'électricité seulement, les 20 premiers d'un compte.
+- OAuth 2 (l'autre authentification de l'API) n'est pas proposé : HTTP
+  Basic seulement.
+- Les unités sont celles que l'API déclare par appareil (`activePowerUnit`,
+  `counterReadingUnit`) ; une unité inconnue n'est jamais devinée.
+- Pas d'import d'historique, pas de relais, pas de borne de recharge, pas de
+  statistiques.

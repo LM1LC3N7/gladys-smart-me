@@ -1,0 +1,85 @@
+# TODO
+
+## Before announcing
+
+- [ ] Test on a real Gladys 5.3+ with a real smart-me account (a three-phase
+      meter, ideally two-way, and a plug meter): test button, device
+      creation, the consumption and cost the core derives from the index.
+- [ ] Run the store validator once the GHCR image exists.
+- [ ] Turn on "Private vulnerability reporting" (SECURITY.md points there).
+- [ ] Add the `gladys-assistant-integration` topic after the first release.
+
+## To confirm with a real account (built without one)
+
+- [ ] HTTP Basic is accepted for every account (the OpenAPI description lists
+      `Basic` next to `OAuth2` for every route); what smart-me answers to
+      wrong credentials (401 assumed, 403 handled the same).
+- [ ] The units: `activePowerUnit` "kW" or "W", `counterReadingUnit` "kWh"
+      or "Wh" are read; any other text, or none, gives no value. If the API
+      leaves the units out, nothing is published: then decide the default.
+- [ ] Whether `counterReading` is the import or a net value on a two-way
+      meter (the import register is preferred once seen); the sign of
+      `activePower` while exporting (published as given).
+- [ ] How often `valueDate` moves (the dedup on it), and the `Date` header
+      on every answer (the age of the values uses it).
+- [ ] Any rate limit of the API (none documented in the OpenAPI file; one
+      request a minute by default).
+- [ ] After a restart, the first read decides `importRegister` again from
+      the values: a meter whose import register is missing in that one read
+      would feed the total, then switch (held by the guard if they differ).
+
+## Later (not in v1)
+
+- OAuth 2 (client credentials or authorization code): needs an application
+  registered at smart-me.
+- Water, gas, heat meters (volume sensors, out of the energy monitoring),
+  virtual meters (type 13), charging stations.
+- The relays (`switchOn`, `/actions`): a command, behind an option, never a
+  `switch`.
+
+## Decisions
+
+- **Reference**: the official OpenAPI description
+  (`api.smart-me.com/swagger/v1/swagger.json`, 2026-12-04, 200, 63 paths,
+  none deprecated); `GET /Devices` without credentials answers 401, the API
+  takes new clients. No third-party code read nor ported (no library with a
+  license to check); see `THIRD_PARTY_NOTICES.md`.
+- **SDK `^0.16.1`** (latest on npm on 2026-12-04). `gladys_version >=5.3.0`
+  with `countries: ["CH"]` (lot 28 default; DE and AT left out),
+  `categories: ["energy"]`, no `keywords`.
+- **Version** 0.1.0 set once by hand (package, lock, manifest, image tag);
+  the Release workflow owns it from now on. The User-Agent reads it from
+  package.json.
+- **One request per read**: `GET /Devices` gives every device with its last
+  values; no per-device call (`/Values/{id}`), so the quota stays one request
+  a minute whatever the number of meters.
+- **Authentication**: HTTP Basic only, user name and password, never a
+  redirect followed, a user name with a colon refused. Our own User-Agent
+  `gladys-smart-me/<version> (+repo)`, never an app's.
+- **Refused credentials**: 401 or 403 on `/Devices` (the only route) is
+  final. In the process, the session of those credentials carries it, so
+  credentials saved again are always tried (a new session). /data keeps two
+  8-bit tags (two labels, salted HMAC), erased at the first success; after a
+  restart they stop only the credentials of the start (one in 65,536 false
+  match, the test button still tries).
+- **/data**: asynchronous read, awaited 2 s at most at a start, read again
+  every 10 s while unreadable or slow, one read at a time; unreadable is not
+  empty: never written, no consumption index sent, the other values go on.
+  Index entries under a salted key (never the device id); no serial number.
+- **Index**: the import register once the meter showed one (never back to
+  the total), else `counterReading`, through the guard of gladys-p1-monitor
+  (as gladys-inexogy). Tariffs and export: plain sensors that never go down
+  (a lower value is not sent).
+- **Freshness**: `valueDate` against the `Date` header: > 15 min no live
+  values, > 2 h (or `isEnabled: false`) nothing; the same `valueDate` twice
+  is not published again (kept in memory only: after a restart the values,
+  if fresh, are sent once more, which is right after `forgetPublishedStates`).
+- **Names**: the user's own name at smart-me, cut to 30 characters, else
+  "smart-me meter <last 4 digits>"; never the whole serial number.
+- **getConfig in `connected`**: retried 10 s doubled up to 5 min with a
+  status, cancelled by a stop or a start.
+- **Mutants**: `scripts/mutants.json`, run one at a time with
+  `node scripts/mutants.mjs` (baseline first). Left out as equivalent: the
+  `!session.boot` test of `isRefused` (the refusal of /data is only ever
+  set for the boot session: `applyMemory`, and lifted by `doStart` when the
+  credentials change; both are mutated and killed on their own).

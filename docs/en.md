@@ -1,61 +1,120 @@
-# Demo Devices Template
+# smart-me
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+Unofficial integration, not affiliated with smart-me. It reads the
+electricity meters of a **smart-me account** (Switzerland) through the
+**official smart-me cloud API** (`api.smart-me.com`, described by its
+OpenAPI file), with the user name and the password of the smart-me web
+portal. Read-only: nothing is ever commanded, the relays of the meters
+included.
+
+> **Never tested with a real device** nor a real smart-me account: it was
+> built from the official OpenAPI description of the API, against a fake
+> server that answers as that description says. Feedback welcome.
 
 ## What you get
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+One Gladys device per electricity meter of the account (20 at most), named
+as you named it at smart-me (30 characters at most; "smart-me meter" and
+the last four digits of its serial number when it has no name):
 
-## Configuration
+| Feature           | Detail                                                                       |
+| ----------------- | ---------------------------------------------------------------------------- |
+| Power             | W, signed as smart-me gives it (negative while exporting on a two-way meter) |
+| Consumption index | kWh, **fed to the Gladys energy monitoring**                                 |
+| Index tariff 1, 2 | kWh, plain sensors                                                           |
+| Export index      | kWh, a plain sensor                                                          |
+| Power L1 to L3    | W, plain sensors                                                             |
+| Voltage L1 to L3  | V                                                                            |
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+A feature exists only once smart-me gives its value in a known unit (power
+in kW or W, energy in kWh or Wh; a counter: once above 0). Water, gas, heat,
+temperature, charging stations, virtual meters and other smart-me devices
+are counted in the status, not read.
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+- The **consumption index** is the meter's import register when it has one,
+  else its total register (`counterReading`); once the import register was seen, the index does not fall back to the total (which may be a net value) while the integration runs; after a restart, the first read decides again.
+  The Gladys core derives the consumption and its cost from it. It is never
+  a sum of the tariffs and never holds the export.
+- The tariff registers and the export are plain sensors (kWh in their name):
+  as indexes they would be counted twice, or billed. Like the index, they
+  never go down: a lower value is not sent.
 
-## Actions
+## Setup
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+1. In Gladys, open the integration and enter the **user name** (or e-mail)
+   and the **password** of your smart-me account (the ones of
+   <https://web.smart-me.com/>). The password is kept by Gladys in its
+   database, never shown again, and only sent to smart-me
+   (`api.smart-me.com`, HTTPS) with each request (HTTP Basic, an
+   authentication of the official API).
+2. Optionally choose the **minutes between two reads** (1 by default, 60 at
+   most).
+3. Save, then open the **Discover** tab and create the devices you want.
 
-## Scenes
+## How it behaves
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+- **One request per read** (`GET /Devices`, every meter at once), one read
+  every interval, not more often: not after a restart of the container (the time of the last read is kept in `/data`; only when that file cannot be read is the first read made at once), a reconnection, a save of
+  the form, the Discover tab nor the test button.
+- **Refused login** (HTTP 401 or 403): the integration stops and says so;
+  nothing more is sent with these credentials by itself, even after a restart (one try after a restart only if `/data` cannot be read). Save other credentials (always tried, at the next read), or click
+  "Test the connection" for one more try (not sooner than the interval).
+- **smart-me asks to wait** (HTTP 429 or 5xx): every read pauses, from 1
+  minute (doubled at each new answer) to 6 hours (its `Retry-After` is
+  followed within those bounds), kept across restarts. A network failure or
+  an odd answer: a new try after the interval, doubled up to 1 hour.
+- **Fresh values only**: smart-me dates the values of each meter (the last
+  time it reached the cloud). The same date twice: nothing is sent again.
+  Older than 15 minutes on the clock of smart-me: the power and voltages are
+  not sent, the counters are. Older than 2 hours, or a device disabled at
+  smart-me: nothing of it is sent. Without a readable date of smart-me, the
+  values are never called old.
+- At most 280 values a minute are sent to Gladys (its limit is 300).
+- If Gladys cannot give the configuration at a connection, the status says
+  so and it is asked again (10 s, doubled up to 5 minutes).
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+## The consumption index is protected
 
-## Dashboard
+Gladys counts every rise of an index in full. A glitch (a register at 0, a
+wrong value) would become thousands of kWh. So:
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+- 0 is never sent;
+- a value lower than the last one (a drop) is held, and never accepted: the
+  index goes on by itself when the register comes back; if it comes back
+  above the reference after an accepted jump, it is held as a jump (two
+  clicks). A meter really replaced or reset: delete its device and create
+  it again;
+- a rise faster than 100 kW on average since the last value (a jump) is
+  held, never confirmed by time, repetition or a restart (kept in `/data`);
+  while held, the last accepted value is sent again and the status says so.
+  If that energy was really consumed, click **"Accept the held index"**
+  twice: the first click lists the jumps, the second (within 5 minutes)
+  takes exactly those values. Saving the configuration never accepts
+  anything.
 
-## Troubleshooting
+After 24 hours without any value, up to 2,400 kWh may pass at once (the
+margin grows with the time since the last value).
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+If the state file in `/data` cannot be read (rights, disk error, a broken
+file), the integration never overwrites it, sends no consumption index (its
+guard lives there) and reads it again every 10 seconds; the other values go
+on. The status says so.
+
+## Privacy
+
+`/data/smart-me-state.json` keeps the time of the last read, a pause, two
+8-bit tags of refused credentials only (erased at the first success; two
+different credentials share them once in 65,536: after a restart, the test
+button or a new save then tries them), and the reference of each
+consumption index under a salted key. Never the password, the user name, a
+serial number nor a device id. The logs and the status hold our own words
+only.
+
+## Limits
+
+- Electricity meters only, the first 20 of an account.
+- OAuth 2 (the other authentication of the API) is not offered: HTTP Basic
+  only.
+- The units are the ones the API declares per device (`activePowerUnit`,
+  `counterReadingUnit`); an unknown unit is never guessed.
+- No history import, no relay, no charging station, no statistics.

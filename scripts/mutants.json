@@ -1,0 +1,152 @@
+[
+  {
+    "name": "client follows redirects",
+    "file": "src/smartme/client.js",
+    "from": "redirect: 'manual',",
+    "to": "redirect: 'follow',"
+  },
+  {
+    "name": "client reads a body of any size",
+    "file": "src/smartme/client.js",
+    "from": "if (size + value.byteLength > limit) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "401/403 not a refusal",
+    "file": "src/smartme/client.js",
+    "from": "throw new SmartMeError('refused', { status });",
+    "to": "throw new SmartMeError('http', { status });"
+  },
+  {
+    "name": "/data written while unreadable",
+    "file": "src/app.js",
+    "from": "  async saveState() {\n    if (this.memory !== 'ok') {\n      return;\n    }",
+    "to": "  async saveState() {\n    if (this.memory === 'unknown') {\n      return;\n    }"
+  },
+  {
+    "name": "index sent while /data unreadable",
+    "file": "src/app.js",
+    "from": "if (this.memory !== 'ok' || !(created.features",
+    "to": "if (!(created.features"
+  },
+  {
+    "name": "refused credentials read by the timer",
+    "file": "src/app.js",
+    "from": "if (this.isRefused() && !retryRefused) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "no pace",
+    "file": "src/app.js",
+    "from": "this.lastReadAt + this.interval();",
+    "to": "this.lastReadAt + 1;"
+  },
+  {
+    "name": "same valueDate published again",
+    "file": "src/app.js",
+    "from": "repeat: meter.valueDate !== undefined && this.valueDates",
+    "to": "repeat: false && this.valueDates"
+  },
+  {
+    "name": "offline meter published",
+    "file": "src/app.js",
+    "from": "offline: !meter.enabled || (age !== undefined && age > OFFLINE_AFTER),",
+    "to": "offline: !meter.enabled,"
+  },
+  {
+    "name": "disabled meter published",
+    "file": "src/app.js",
+    "from": "offline: !meter.enabled ||",
+    "to": "offline: false ||"
+  },
+  {
+    "name": "stale live values published",
+    "file": "src/app.js",
+    "from": "stale: age !== undefined && age > LIVE_STALE_AFTER,",
+    "to": "stale: false,"
+  },
+  {
+    "name": "plain counters may go down",
+    "file": "src/app.js",
+    "from": "if (floor !== undefined && s.state < floor) return false;",
+    "to": ""
+  },
+  {
+    "name": "refusal kept after a success",
+    "file": "src/app.js",
+    "from": "    session.refused = undefined;\n    if (this.refusal) {\n      this.refusal = undefined;\n    }",
+    "to": "    session.refused = undefined;"
+  },
+  {
+    "name": "refusal of /data for any session",
+    "file": "src/app.js",
+    "from": "this.session?.boot && !this.session.accepted ? validRefused",
+    "to": "true ? validRefused"
+  },
+  {
+    "name": "two /data reads at once",
+    "file": "src/app.js",
+    "from": "      if (!this.loading) {\n        this.loadMemory()",
+    "to": "      if (true) {\n        this.loading = undefined;\n        this.loadMemory()"
+  },
+  {
+    "name": "restart forgets the pace",
+    "file": "src/app.js",
+    "from": "(this.lastAttemptAt === undefined || attempt > this.lastAttemptAt)",
+    "to": "false"
+  },
+  {
+    "name": "pause not doubled",
+    "file": "src/app.js",
+    "from": "PAUSE_MIN * 2 ** (count - 1)",
+    "to": "PAUSE_MIN"
+  },
+  {
+    "name": "getConfig not retried",
+    "file": "src/app.js",
+    "from": "        return this.connected(getConfig).catch(() => {});",
+    "to": "        return undefined;"
+  },
+  {
+    "name": "unknown power unit taken as W",
+    "file": "src/smartme/model.js",
+    "from": "text === 'w' ? 1 : undefined;",
+    "to": "text === 'w' ? 1 : 1;"
+  },
+  {
+    "name": "value date without zone",
+    "file": "src/smartme/model.js",
+    "from": "(Z|[+-]\\d{2}:\\d{2})$/",
+    "to": "(Z|[+-]\\d{2}:\\d{2})?$/"
+  },
+  {
+    "name": "index falls back to the total",
+    "file": "src/smartme/model.js",
+    "from": "caps?.importRegister ? values?.import : values?.total",
+    "to": "values?.import ?? values?.total"
+  },
+  {
+    "name": "unreadable /data taken as empty",
+    "file": "src/store.js",
+    "from": "if (err?.code === 'ENOENT') {",
+    "to": "if (true) {"
+  },
+  {
+    "name": "counter 0 published",
+    "file": "src/devices.js",
+    "from": "isNumber(value) && value > 0 && value <= COUNTER_MAX",
+    "to": "isNumber(value) && value <= COUNTER_MAX"
+  },
+  {
+    "name": "colon in user name",
+    "file": "src/config.js",
+    "from": "!text.includes(':') && ",
+    "to": ""
+  },
+  {
+    "name": "index guard: jump taken",
+    "file": "src/guard.js",
+    "from": "return value >= previous.value && value - previous.value <= this.margin(previous.at, at);",
+    "to": "return value >= previous.value;"
+  }
+]
