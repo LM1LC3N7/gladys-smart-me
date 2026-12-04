@@ -168,7 +168,7 @@ test('the same valueDate twice is not published again; a stale meter keeps only 
   assert.deepEqual(s.statesOf(F(ELEC, 'power')), [1234]);
 });
 
-test('a disabled device sends nothing; without a Date header nothing is ever called stale', async () => {
+test('a disabled device sends nothing; without a Date header the age is unknown: no live value', async () => {
   const cloud = createCloud();
   cloud.data.devices[1].isEnabled = false;
   cloud.data.devices[0].valueDate = new Date(NOW - 5 * HOUR).toISOString();
@@ -179,7 +179,11 @@ test('a disabled device sends nothing; without a Date header nothing is ever cal
   };
   await s.start();
   assert.deepEqual(s.statesOf(F(SINGLE, 'power')), []);
-  assert.deepEqual(s.statesOf(F(ELEC, 'power')), [1234]);
+  assert.deepEqual(s.statesOf(F(SINGLE, 'consumption_index')), [], 'disabled: no counter either');
+  // A value 5 h old that the missing Date header would make look fresh.
+  assert.deepEqual(s.statesOf(F(ELEC, 'power')), [], 'age unknown: no live value');
+  assert.deepEqual(s.statesOf(INDEX), [17312.307], 'the counters go on');
+  assert.match(statusOf(s).message.en, /without a readable date/);
 });
 
 test('the index: never 0, a jump held until two clicks, then exactly that value', async () => {

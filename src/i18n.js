@@ -139,6 +139,10 @@ export const T = {
       en: `${count} meter(s) whose last values are more than 15 minutes old at smart-me: their power and voltages are not sent.`,
       fr: `${count} compteur(s) dont les dernières valeurs datent de plus de 15 minutes chez smart-me : leur puissance et leurs tensions ne sont pas envoyées.`,
     }),
+    undated: (count) => ({
+      en: `${count} meter(s) whose values smart-me gives without a readable date (or without the time of smart-me): their age is unknown, so their power and voltages are not sent; the counters go on.`,
+      fr: `${count} compteur(s) dont smart-me donne les valeurs sans date lisible (ou sans l’heure de smart-me) : leur âge est inconnu, leur puissance et leurs tensions ne sont donc pas envoyées ; les compteurs continuent.`,
+    }),
     offline: (count) => ({
       en: `${count} meter(s) silent for more than 2 hours at smart-me, or disabled there: nothing of them is sent.`,
       fr: `${count} compteur(s) muet(s) depuis plus de 2 heures chez smart-me, ou désactivé(s) là-bas : rien d’eux n’est envoyé.`,

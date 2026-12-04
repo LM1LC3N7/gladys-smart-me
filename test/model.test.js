@@ -11,6 +11,7 @@ import {
   dateOf,
   idOf,
   indexRegisterOf,
+  indexSourceOf,
   mergeCapabilities,
   nameOf,
   parseDevices,
@@ -130,9 +131,14 @@ test('capabilities: what the values show, merged, never fewer', () => {
   const less = capabilitiesOf(valuesOf({ ...threePhase(), counterReadingExport: 0 }));
   assert.equal(less.injection, false);
   assert.equal(mergeCapabilities(caps, less).injection, true);
-  assert.equal(indexRegisterOf({ import: 2, total: 1 }, { importRegister: true }), 2);
-  assert.equal(indexRegisterOf({ total: 1 }, { importRegister: true }), undefined);
-  assert.equal(indexRegisterOf({ import: 2, total: 1 }, { importRegister: false }), 1);
+  assert.equal(indexRegisterOf({ import: 2, total: 1 }, 'import'), 2);
+  assert.equal(indexRegisterOf({ total: 1 }, 'import'), undefined, 'never the other register');
+  assert.equal(indexRegisterOf({ import: 2, total: 1 }, 'total'), 1);
+  assert.equal(indexRegisterOf({ import: 2, total: 1 }, undefined), undefined);
+  assert.equal(indexSourceOf({ import: 2, total: 1 }), 'import');
+  assert.equal(indexSourceOf({ total: 1 }, { importRegister: true }), 'import');
+  assert.equal(indexSourceOf({ import: 0, total: 1 }), 'total');
+  assert.equal(indexSourceOf({ import: null, total: 0 }), undefined);
 });
 
 test('the device: features by capability; the created device keeps its features', () => {

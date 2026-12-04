@@ -44,8 +44,8 @@
   {
     "name": "same valueDate published again",
     "file": "src/app.js",
-    "from": "repeat: meter.valueDate !== undefined && this.valueDates",
-    "to": "repeat: false && this.valueDates"
+    "from": "repeat: this.seenAgain(meter),",
+    "to": "repeat: (this.seenAgain(meter), false),"
   },
   {
     "name": "offline meter published",
@@ -122,8 +122,8 @@
   {
     "name": "index falls back to the total",
     "file": "src/smartme/model.js",
-    "from": "caps?.importRegister ? values?.import : values?.total",
-    "to": "values?.import ?? values?.total"
+    "from": "source === 'import' ? values?.import : source === 'total'",
+    "to": "source === 'import' ? (values?.import ?? values?.total) : source === 'total'"
   },
   {
     "name": "unreadable /data taken as empty",
@@ -148,5 +148,77 @@
     "file": "src/guard.js",
     "from": "return value >= previous.value && value - previous.value <= this.margin(previous.at, at);",
     "to": "return value >= previous.value;"
+  },
+  {
+    "name": "index source not read from /data",
+    "file": "src/app.js",
+    "from": "if (isSource(saved?.source) && !this.sources.has(id)) this.sources.set(id, saved.source);",
+    "to": ""
+  },
+  {
+    "name": "index source decided at each read",
+    "file": "src/app.js",
+    "from": "    if (source === undefined) {\n      source = indexSourceOf",
+    "to": "    if (true) {\n      source = indexSourceOf"
+  },
+  {
+    "name": "live values of unknown age published",
+    "file": "src/app.js",
+    "from": "...(stale || undated ? [] : liveStates(external, v)),",
+    "to": "...(stale ? [] : liveStates(external, v)),"
+  },
+  {
+    "name": "older valueDate published",
+    "file": "src/app.js",
+    "from": "meter.valueDate <= last.at) {",
+    "to": "meter.valueDate === last.at) {"
+  },
+  {
+    "name": "same unreadable date text published again",
+    "file": "src/app.js",
+    "from": "if (last?.text === text) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "valueDate far ahead kept",
+    "file": "src/app.js",
+    "from": "listed.valueDate !== undefined && listed.valueDate > clock + LIVE_STALE_AFTER",
+    "to": "false"
+  },
+  {
+    "name": "dedup not read from /data",
+    "file": "src/app.js",
+    "from": "this.keptSeen = keptSeen(data.seen, at);",
+    "to": "this.keptSeen = {};"
+  },
+  {
+    "name": "kept guard of a device created again before /data read",
+    "file": "src/app.js",
+    "from": "for (const id of this.fresh) delete this.kept[indexKey(this.salt, id)];",
+    "to": ""
+  },
+  {
+    "name": "getConfig failing after a stop sets a status",
+    "file": "src/app.js",
+    "from": "} catch (err) {\n      if (this.stops !== stops) return;",
+    "to": "} catch (err) {"
+  },
+  {
+    "name": "a stop during the status of getConfig arms a timer",
+    "file": "src/app.js",
+    "from": "      await this.setStatus(false, T.configUnread(wait));\n      if (this.stops !== stops) return;",
+    "to": "      await this.setStatus(false, T.configUnread(wait));"
+  },
+  {
+    "name": "getConfig answering after a stop starts",
+    "file": "src/app.js",
+    "from": "    if (this.stops !== stops) return;\n    this.configFailures = 0;",
+    "to": "    this.configFailures = 0;"
+  },
+  {
+    "name": "refusal of /data for any session (!session.boot)",
+    "file": "src/app.js",
+    "from": "if (!session.boot || session.accepted ||",
+    "to": "if (session.accepted ||"
   }
 ]

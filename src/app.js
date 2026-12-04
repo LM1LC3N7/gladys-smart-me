@@ -16,8 +16,9 @@
 //
 // Credentials refused by smart-me (401 or 403 on /Devices, the only route):
 // final, no new try by itself. In the process, the session of those
-// credentials carries the refusal: credentials saved again are always tried
-// (a new session), whatever their tags. Across a restart, /data keeps two
+// credentials carries the refusal: other credentials saved are always tried
+// (a new session), whatever their tags; the same ones saved again stay
+// refused (the test button gives one try). Across a restart, /data keeps two
 // 8-bit tags of the refused credentials (never more); they stop only the
 // credentials configured at the start, and the test button still gives one
 // try (never sooner than the interval). The refusal is erased by the first
@@ -30,10 +31,19 @@
 // is not sent (its guard lives there); the other values go on.
 //
 // Freshness: the values of a meter are dated by smart-me (`valueDate`) and
-// measured against the clock of smart-me (its Date header). The same
-// `valueDate` twice is not published again (never an old value as a new
-// one); live values older than 15 min and anything older than 2 h are not
-// sent.
+// measured against the clock of smart-me (its Date header). A `valueDate`
+// equal to or older than the last one seen is not published again (never an
+// old value as a new one); the last one seen is kept in /data (salted key),
+// so a restart does not send it again either. Live values older than 15 min
+// and anything older than 2 h are not sent. Without a readable `valueDate`
+// (null, absent, without a zone) or without a Date header, the age is
+// unknown: no live value (power, voltages) is sent, the counters only
+// through their own checks (the guard, never lower).
+//
+// The consumption index reads ONE register per device feature, decided at
+// its first value and kept in /data with its guard (`source`: 'import' or
+// 'total'): never decided again by a restart nor by new credentials; a read
+// without that register sends no index (never the other register).
 //
 // The created devices are read from `gladys.devices`, which the SDK keeps up
 // to date: never a copy of our own.
@@ -43,7 +53,7 @@
 // After gladys-inexogy (approved), with the guard of gladys-p1-monitor.
 // -----------------------------------------------------------------------------
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createLogger } from '@gladysassistant/integration-sdk';
 import { isComplete, normalizeConfig } from './config.js';
 import {
@@ -80,8 +90,13 @@ import {
 import { IndexGuard } from './guard.js';
 import { T } from './i18n.js';
 import { SmartMeClient, SmartMeError } from './smartme/client.js';
-import { capabilitiesOf, indexRegisterOf, mergeCapabilities } from './smartme/model.js';
-import { createFileStore, indexKey, refusedTags } from './store.js';
+import {
+  capabilitiesOf,
+  indexRegisterOf,
+  indexSourceOf,
+  mergeCapabilities,
+} from './smartme/model.js';
+import { createFileStore, indexKey, refusedTags, seenKey } from './store.js';
 
 const defaultTimers = { setTimeout, clearTimeout };
 const MINUTE = 60_000;
@@ -152,6 +167,30 @@ function keptIndexes(indexes) {
   return kept;
 }
 
+const HEX16 = /^[0-9a-f]{16}$/;
+const SEEN_KEEP = 30 * 24 * 60 * MINUTE;
+const isSource = (value) => value === 'import' || value === 'total';
+
+/** The last `valueDate` seen of each meter kept in /data: `{ at?, text?, changedAt }` by salted key. */
+function keptSeen(seen, now) {
+  if (!isObject(seen)) {
+    return {};
+  }
+  const kept = {};
+  for (const [key, value] of Object.entries(seen)) {
+    if (!KEY.test(key) || !isObject(value)) continue;
+    const at = finite(value.at) ? value.at : undefined;
+    const text = typeof value.text === 'string' && HEX16.test(value.text) ? value.text : undefined;
+    // A time of change in the future is not one.
+    const changedAt =
+      finite(value.changedAt) && value.changedAt <= now ? value.changedAt : undefined;
+    if ((at !== undefined || text !== undefined) && changedAt !== undefined) {
+      kept[key] = { at, text, changedAt };
+    }
+  }
+  return kept;
+}
+
 /** A register as an index: above 0, 3 decimals, else undefined. */
 const indexValueOf = (energy) => (finite(energy) && energy > 0 ? round(energy, 3) : undefined);
 
@@ -210,8 +249,24 @@ export class SmartMeApp {
     /** By index feature external id: IndexGuard and its label. */
     this.guards = new Map();
     this.labels = new Map();
+    /** By index feature external id: the register it reads ('import' | 'total'), kept in /data. */
+    this.sources = new Map();
+    /** By index feature external id: a register other than its source was seen (logged once). */
+    this.otherRegister = new Set();
     /** By plain counter feature external id: the last value sent (a lifetime counter never goes down). */
     this.floors = new Map();
+    /**
+     * By meter id: the `valueDate` last seen, `{ at?, text?, changedAt }`
+     * (`text`: a short hash of a date we cannot read); kept in /data under a
+     * salted key (`keptSeen`), so that neither new credentials nor a restart
+     * publish the same reading again.
+     */
+    this.valueDates = new Map();
+    this.keptSeen = {};
+    /** Meter ids whose device was created again before /data was read: their date kept is dropped. */
+    this.freshMeters = new Set();
+    /** Bumped by every stop: a `connected` running across one gives up. */
+    this.stops = 0;
     /** States sent to Gladys: `[{ at (monotonic), count }]`, the last minute. */
     this.sent = [];
     this.pendingAccept = undefined;
@@ -228,8 +283,6 @@ export class SmartMeApp {
     this.data = undefined;
     /** By meter id: what its values showed, only grows. */
     this.caps = new Map();
-    /** By meter id: the `valueDate` last seen (the same twice is not published again). */
-    this.valueDates = new Map();
     this.failures = 0;
     this.nextTryAt = undefined;
     this.lastError = undefined;
@@ -245,6 +298,9 @@ export class SmartMeApp {
 
   /** Stops the reads; /data written once more, never awaited beyond STORE_WAIT. */
   stop() {
+    // At once, not when the queue reaches it: a `connected` waiting for
+    // getConfig sees it.
+    this.stops += 1;
     return this.serialize(async () => {
       this.doStop();
       await this.bounded(this.saveState());
@@ -326,6 +382,7 @@ export class SmartMeApp {
   }
 
   doStop() {
+    this.stops += 1;
     this.running = false;
     if (this.timer !== undefined) {
       this.timers.clearTimeout(this.timer);
@@ -352,20 +409,25 @@ export class SmartMeApp {
       this.timers.clearTimeout(this.configTimer);
       this.configTimer = undefined;
     }
+    // A stop (or a start) while Gladys answers: this one gives up, no timer.
+    const stops = this.stops;
     let config;
     try {
       config = await getConfig();
     } catch (err) {
+      if (this.stops !== stops) return;
       this.configFailures = Math.min((this.configFailures ?? 0) + 1, 16);
       const wait = Math.min(CONFIG_RETRY_MIN * 2 ** (this.configFailures - 1), CONFIG_RETRY_MAX);
       this.logger.warn(`Reading the configuration failed (${err?.name ?? 'Error'})`);
       await this.setStatus(false, T.configUnread(wait));
+      if (this.stops !== stops) return;
       this.configTimer = this.timers.setTimeout(() => {
         this.configTimer = undefined;
         return this.connected(getConfig).catch(() => {});
       }, wait);
       return;
     }
+    if (this.stops !== stops) return;
     this.configFailures = 0;
     await this.start(config);
   }
@@ -444,8 +506,12 @@ export class SmartMeApp {
     this.refusal =
       this.session?.boot && !this.session.accepted ? validRefused(data.refused, at) : undefined;
     this.kept = keptIndexes(data.indexes);
-    for (const key of this.fresh) delete this.kept[key];
+    this.keptSeen = keptSeen(data.seen, at);
+    // Devices created again before /data read: their former state is dropped.
+    for (const id of this.fresh) delete this.kept[indexKey(this.salt, id)];
     this.fresh.clear();
+    for (const id of this.freshMeters) delete this.keptSeen[seenKey(this.salt, id)];
+    this.freshMeters.clear();
     const wasUnreadable = this.memory === 'unreadable';
     this.memory = 'ok';
     this.memoryCode = undefined;
@@ -462,6 +528,67 @@ export class SmartMeApp {
         this.schedule();
       }
     }
+  }
+
+  /**
+   * The dates seen to keep: those of this process, and those kept in /data
+   * seen within SEEN_KEEP (a meter gone from the account is forgotten).
+   */
+  seenToSave() {
+    const seen = {};
+    const limit = this.now() - SEEN_KEEP;
+    for (const [key, entry] of Object.entries(this.keptSeen)) {
+      if (entry.changedAt >= limit) seen[key] = entry;
+    }
+    for (const [id, entry] of this.valueDates) {
+      seen[seenKey(this.salt, id)] = {
+        ...(entry.at !== undefined ? { at: entry.at } : {}),
+        ...(entry.text !== undefined ? { text: entry.text } : {}),
+        changedAt: entry.changedAt,
+      };
+    }
+    return seen;
+  }
+
+  /** The `valueDate` last seen of a meter: this process, else /data. */
+  lastSeen(id) {
+    const mine = this.valueDates.get(id);
+    const kept = this.memory === 'ok' ? this.keptSeen[seenKey(this.salt, id)] : undefined;
+    if (!mine) return kept;
+    if (!kept) return mine;
+    return {
+      at: Math.max(mine.at ?? -Infinity, kept.at ?? -Infinity),
+      text: mine.text ?? kept.text,
+      changedAt: mine.changedAt,
+    };
+  }
+
+  /**
+   * Whether this reading of `meter` was seen already: its date not after the
+   * last one seen, or the same text of a date we cannot read. A reading not
+   * seen becomes the last one.
+   */
+  seenAgain(meter) {
+    const last = this.lastSeen(meter.id);
+    if (meter.valueDate !== undefined) {
+      if (last?.at !== undefined && Number.isFinite(last.at) && meter.valueDate <= last.at) {
+        return true;
+      }
+      this.valueDates.set(meter.id, { at: meter.valueDate, changedAt: this.now() });
+      return false;
+    }
+    if (meter.valueDateText !== undefined) {
+      const text = textHash(meter.valueDateText);
+      if (last?.text === text) {
+        return true;
+      }
+      this.valueDates.set(meter.id, {
+        at: Number.isFinite(last?.at) ? last.at : undefined,
+        text,
+        changedAt: this.now(),
+      });
+    }
+    return false;
   }
 
   newSalt() {
@@ -491,7 +618,10 @@ export class SmartMeApp {
     }
     const indexes = {};
     for (const [id, guard] of this.guards) {
-      indexes[indexKey(this.salt, id)] = { guard: guard.state() };
+      indexes[indexKey(this.salt, id)] = {
+        guard: guard.state(),
+        source: this.sources.get(id) ?? null,
+      };
     }
     const created = new Set([...this.createdFeatureIds()].map((id) => indexKey(this.salt, id)));
     for (const [key, entry] of Object.entries(this.kept)) {
@@ -504,6 +634,7 @@ export class SmartMeApp {
     if (entries.length > MAX_KEPT_INDEXES) {
       this.logger.warn(`smart-me: ${entries.length} index states, more than expected`);
     }
+    const seen = this.seenToSave();
     const refused = this.session?.refused
       ? {
           tags: refusedTags(this.salt, this.config),
@@ -517,6 +648,7 @@ export class SmartMeApp {
       refused,
       lastAttemptAt: this.lastAttemptAt ?? null,
       indexes,
+      seen,
     };
     const key = JSON.stringify(state);
     if (key === this.savedKey) {
@@ -526,6 +658,7 @@ export class SmartMeApp {
       await this.store.save(state);
       this.savedKey = key;
       this.kept = indexes;
+      this.keptSeen = seen;
     } catch (err) {
       this.logger.warn(`Saving the smart-me state in /data failed (${err?.code ?? 'error'})`);
     }
@@ -708,19 +841,29 @@ export class SmartMeApp {
     const entries = [];
     let stale = 0;
     let offline = 0;
-    for (const meter of list.meters) {
-      // Aged only against the clock of smart-me; without it, never.
+    let undated = 0;
+    for (const listed of list.meters) {
+      // A valueDate far ahead of the clock (of smart-me, else of Gladys) is
+      // not one: never kept as the last seen (it would stop every later one).
+      const clock = date ?? this.now();
+      const meter =
+        listed.valueDate !== undefined && listed.valueDate > clock + LIVE_STALE_AFTER
+          ? { ...listed, valueDate: undefined }
+          : listed;
+      // Aged only against the clock of smart-me; without it (or without a
+      // readable valueDate), the age is unknown: no live value.
       const age =
         date !== undefined && meter.valueDate !== undefined ? date - meter.valueDate : undefined;
       const entry = {
         meter,
         offline: !meter.enabled || (age !== undefined && age > OFFLINE_AFTER),
         stale: age !== undefined && age > LIVE_STALE_AFTER,
-        repeat: meter.valueDate !== undefined && this.valueDates.get(meter.id) === meter.valueDate,
+        undated: age === undefined,
+        repeat: this.seenAgain(meter),
       };
-      if (meter.valueDate !== undefined) this.valueDates.set(meter.id, meter.valueDate);
       if (entry.offline) offline += 1;
       else if (entry.stale) stale += 1;
+      else if (entry.undated) undated += 1;
       this.caps.set(
         meter.id,
         mergeCapabilities(this.caps.get(meter.id), capabilitiesOf(meter.values)),
@@ -739,6 +882,7 @@ export class SmartMeApp {
       unsupported: list.unsupported + empty,
       stale,
       offline,
+      undated,
     };
     this.outcome = { at: mono, kind: 'ok', count: list.meters.length };
     await this.discover();
@@ -852,6 +996,7 @@ export class SmartMeApp {
     if (this.notes.unsupported > 0) extra.push(T.notes.unsupported(this.notes.unsupported));
     if (this.notes.offline > 0) extra.push(T.notes.offline(this.notes.offline));
     if (this.notes.stale > 0) extra.push(T.notes.stale(this.notes.stale));
+    if (this.notes.undated > 0) extra.push(T.notes.undated(this.notes.undated));
     if (this.notes.budget) extra.push(T.notes.budget);
     return [true, T.ok(list.meters.length, [...extra, ...notes])];
   }
@@ -928,22 +1073,28 @@ export class SmartMeApp {
     // A new device: no reference of its index yet (nor a state kept in /data
     // for a deleted device of the same id). Its values come at the next read.
     const indexId = `${id}:${FEATURE.CONSUMPTION_INDEX}`;
+    const meterId = id.slice(id.lastIndexOf(':') + 1);
     this.guards.delete(indexId);
     this.labels.delete(indexId);
+    this.sources.delete(indexId);
+    this.otherRegister.delete(indexId);
+    // A meter seen before: its current values are new for this device (still
+    // within the limits of age).
+    this.valueDates.delete(meterId);
     for (const key of [...this.floors.keys()]) {
       if (key.startsWith(`${id}:`)) this.floors.delete(key);
     }
     this.pendingAccept = undefined;
     if (this.memory === 'ok') {
       delete this.kept[indexKey(this.salt, indexId)];
+      delete this.keptSeen[seenKey(this.salt, meterId)];
       this.savedKey = undefined;
       await this.saveState();
     } else {
       // Dropped when /data reads (its salt is there).
       this.fresh.add(indexId);
+      this.freshMeters.add(meterId);
     }
-    // A meter seen before: its current values are new for this device.
-    this.valueDates.delete(id.slice(id.lastIndexOf(':') + 1));
     this.discoveredKey = undefined;
     await this.updateStatus();
   }
@@ -961,6 +1112,8 @@ export class SmartMeApp {
   guardOf(created, id) {
     if (!this.guards.has(id)) {
       const saved = this.kept[indexKey(this.salt, id)];
+      // The register of this index, as decided at its first value.
+      if (isSource(saved?.source) && !this.sources.has(id)) this.sources.set(id, saved.source);
       this.guards.set(
         id,
         new IndexGuard(lastValueOf(created, id), saved?.guard, this.now(), {
@@ -975,16 +1128,32 @@ export class SmartMeApp {
   /**
    * The value of the consumption index to send, through its guard: the
    * register when plausible, the last accepted one while a value is held,
-   * else undefined. Never while /data is not read (the guard lives there).
+   * else undefined. Never while /data is not read (the guard and the source
+   * live there). The register is the source of the feature, decided at its
+   * first value and never again (a meter indexed on its total that shows an
+   * import register later stays on the total: delete and create the device
+   * again to switch); a read without it sends no index.
    */
-  indexFor(created, external, energy, label) {
+  indexFor(created, external, values, caps, label) {
     const id = external.feature(FEATURE.CONSUMPTION_INDEX);
     if (this.memory !== 'ok' || !(created.features ?? []).some((f) => f.external_id === id)) {
       return undefined;
     }
     const guard = this.guardOf(created, id);
     this.labels.set(id, label);
-    const value = indexValueOf(energy);
+    let source = this.sources.get(id);
+    if (source === undefined) {
+      source = indexSourceOf(values, caps);
+      if (source !== undefined) this.sources.set(id, source);
+    } else if (source === 'total' && indexValueOf(values?.import) !== undefined) {
+      if (!this.otherRegister.has(id)) {
+        this.otherRegister.add(id);
+        this.logger.info(
+          'smart-me: an import register appeared on a meter indexed on its total; the index stays on the total (create the device again to switch)',
+        );
+      }
+    }
+    const value = indexValueOf(indexRegisterOf(values, source));
     if (value === undefined) {
       return guard.held ? guard.last?.value : undefined;
     }
@@ -1018,7 +1187,7 @@ export class SmartMeApp {
   async publishAll(gone) {
     const states = [];
     for (const entry of this.data.entries) {
-      const { meter, offline, stale, repeat } = entry;
+      const { meter, offline, stale, undated, repeat } = entry;
       if (offline || repeat) {
         // Silent, disabled, or the same values as the last read: nothing sent
         // (never an old value as a new one).
@@ -1031,11 +1200,12 @@ export class SmartMeApp {
       }
       const caps = this.caps.get(meter.id);
       const v = meter.values;
-      const index = this.indexFor(created, external, indexRegisterOf(v, caps), deviceNameOf(meter));
+      const index = this.indexFor(created, external, v, caps, deviceNameOf(meter));
       states.push(
         ...this.allowed(created, [
           ...this.rising(created, counterStates(external, v, index)),
-          ...(stale ? [] : liveStates(external, v)),
+          // Live values only with a known age under 15 min.
+          ...(stale || undated ? [] : liveStates(external, v)),
         ]),
       );
     }
@@ -1201,6 +1371,11 @@ export class SmartMeApp {
   }
 }
 
+/** A short hash of a date text we cannot read: compared, never kept as such. */
+function textHash(text) {
+  return createHash('sha256').update(text).digest('hex').slice(0, 16);
+}
+
 function freshNotes() {
   return {
     truncated: false,
@@ -1208,6 +1383,7 @@ function freshNotes() {
     unsupported: 0,
     stale: 0,
     offline: 0,
+    undated: 0,
     budget: false,
   };
 }

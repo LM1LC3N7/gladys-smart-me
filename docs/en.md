@@ -32,7 +32,13 @@ temperature, charging stations, virtual meters and other smart-me devices
 are counted in the status, not read.
 
 - The **consumption index** is the meter's import register when it has one,
-  else its total register (`counterReading`); once the import register was seen, the index does not fall back to the total (which may be a net value) while the integration runs; after a restart, the first read decides again.
+  else its total register (`counterReading`). That register is chosen once,
+  at the first value of the device, and kept in `/data` with the reference
+  of the index: neither a restart nor new credentials change it. A read
+  without that register sends no index that time (never the other register,
+  which may be a net value). A meter started on its total that shows an
+  import register later stays on the total: to switch to the import, delete
+  the device and create it again from the Discover tab.
   The Gladys core derives the consumption and its cost from it. It is never
   a sum of the tariffs and never holds the export.
 - The tariff registers and the export are plain sensors (kWh in their name):
@@ -57,18 +63,24 @@ are counted in the status, not read.
   every interval, not more often: not after a restart of the container (the time of the last read is kept in `/data`; only when that file cannot be read is the first read made at once), a reconnection, a save of
   the form, the Discover tab nor the test button.
 - **Refused login** (HTTP 401 or 403): the integration stops and says so;
-  nothing more is sent with these credentials by itself, even after a restart (one try after a restart only if `/data` cannot be read). Save other credentials (always tried, at the next read), or click
+  nothing more is sent with these credentials by itself, even after a restart (one try after a restart only if `/data` cannot be read). Save other credentials (always tried, at the next read; the same ones saved again stay stopped), or click
   "Test the connection" for one more try (not sooner than the interval).
 - **smart-me asks to wait** (HTTP 429 or 5xx): every read pauses, from 1
   minute (doubled at each new answer) to 6 hours (its `Retry-After` is
   followed within those bounds), kept across restarts. A network failure or
   an odd answer: a new try after the interval, doubled up to 1 hour.
 - **Fresh values only**: smart-me dates the values of each meter (the last
-  time it reached the cloud). The same date twice: nothing is sent again.
-  Older than 15 minutes on the clock of smart-me: the power and voltages are
-  not sent, the counters are. Older than 2 hours, or a device disabled at
-  smart-me: nothing of it is sent. Without a readable date of smart-me, the
-  values are never called old.
+  time it reached the cloud). A date equal to the last one seen, or older:
+  nothing is sent again; the last date seen is kept in `/data` (salted
+  key), so a restart does not send the same reading again (a device created
+  again gets the current values, within the age limits below). Older than
+  15 minutes on the clock of smart-me: the power and voltages are not sent,
+  the counters are. Older than 2 hours, or a device disabled at smart-me:
+  nothing of it is sent. Without a readable date (null, absent, without a
+  zone, or far in the future) or without the `Date` header of smart-me, the
+  age is unknown: the power and voltages are not sent, the counters only
+  through their own checks (the guard of the index, never lower), and the
+  status says so.
 - At most 280 values a minute are sent to Gladys (its limit is 300).
 - If Gladys cannot give the configuration at a connection, the status says
   so and it is asked again (10 s, doubled up to 5 minutes).
@@ -105,10 +117,13 @@ on. The status says so.
 `/data/smart-me-state.json` keeps the time of the last read, a pause, two
 8-bit tags of refused credentials only (erased at the first success; two
 different credentials share them once in 65,536: after a restart, the test
-button or a new save then tries them), and the reference of each
-consumption index under a salted key. Never the password, the user name, a
-serial number nor a device id. The logs and the status hold our own words
-only.
+button or a new save then tries them), the reference and the register of
+each consumption index, and the last date of values seen of each meter (or a
+short hash of a date that cannot be read), under salted keys. Never the
+password, the user name, a serial number nor a device id. The logs and the
+status hold our own words only, with one exception: the status of a held
+index shows the meter name given at smart-me (cleaned, 30 characters at
+most).
 
 ## Limits
 

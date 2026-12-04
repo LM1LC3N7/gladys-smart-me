@@ -115,7 +115,22 @@ export function valuesOf(raw) {
   };
 }
 
-/** One electricity meter of /Devices: `{ id, name, serialTail, enabled, valueDate, values }`. */
+/** The text of `valueDate` (bounded, printable ASCII), for the dedup of a date we cannot read. */
+export function dateTextOf(value) {
+  return typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 40 &&
+    /^[\x20-\x7e]+$/.test(value)
+    ? value
+    : undefined;
+}
+
+/**
+ * One electricity meter of /Devices:
+ * `{ id, name, serialTail, enabled, valueDate, valueDateText, values }`.
+ * `valueDate`: ms, or undefined when null, absent or without a zone (an age
+ * we cannot know); `valueDateText`: its text when it is one, bounded.
+ */
 export function parseMeter(raw, id) {
   return {
     id,
@@ -124,6 +139,7 @@ export function parseMeter(raw, id) {
     // Only an explicit `false` is a disabled device.
     enabled: own(raw, 'isEnabled') !== false,
     valueDate: dateOf(own(raw, 'valueDate')),
+    valueDateText: dateTextOf(own(raw, 'valueDate')),
     values: valuesOf(raw),
   };
 }
@@ -219,9 +235,19 @@ export function mergeCapabilities(a, b) {
 }
 
 /**
- * The register the consumption index reads: the import register once the
- * meter showed one (never back to the total, which may be a net value on a
- * two-way meter), else `counterReading`.
+ * The register a consumption index reads, decided ONCE per index feature
+ * and kept in /data with its guard (src/app.js): `import` when the meter
+ * showed an import register (in this read or an earlier one of this
+ * process), else `total` (`counterReading`); undefined while neither is
+ * above 0.
  */
-export const indexRegisterOf = (values, caps) =>
-  caps?.importRegister ? values?.import : values?.total;
+export const indexSourceOf = (values, caps) =>
+  caps?.importRegister || positive(values?.import)
+    ? 'import'
+    : positive(values?.total)
+      ? 'total'
+      : undefined;
+
+/** The register of `source`: never the other one (no fallback, no mix). */
+export const indexRegisterOf = (values, source) =>
+  source === 'import' ? values?.import : source === 'total' ? values?.total : undefined;

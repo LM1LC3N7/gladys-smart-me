@@ -34,8 +34,14 @@ de recharge, les compteurs virtuels et les autres appareils smart-me sont
 comptés dans l'état, pas lus.
 
 - L'**index de consommation** est le registre de soutirage (import) du
-  compteur quand il en a un, sinon son registre total (`counterReading`) ;
-  une fois le registre d'import vu, l'index ne revient pas au total (qui peut être une valeur nette) tant que l'intégration tourne ; après un redémarrage, la première lecture en décide à nouveau. Le cœur de Gladys en tire la consommation et
+  compteur quand il en a un, sinon son registre total (`counterReading`).
+  Ce registre est choisi une fois, à la première valeur de l'appareil, et
+  gardé dans `/data` avec la référence de l'index : ni un redémarrage ni de
+  nouveaux identifiants ne le changent. Une lecture sans ce registre
+  n'envoie pas d'index cette fois-là (jamais l'autre registre, qui peut être
+  une valeur nette). Un compteur parti sur son total qui montre plus tard un
+  registre d'import reste sur le total : pour passer à l'import, supprimez
+  l'appareil et recréez-le depuis l'onglet Découverte. Le cœur de Gladys en tire la consommation et
   son coût. Ce n'est jamais une somme des tarifs et il ne contient jamais
   l'injection.
 - Les registres par tarif et l'injection sont de simples capteurs (kWh dans
@@ -62,7 +68,7 @@ comptés dans l'état, pas lus.
   l'onglet Découverte ou le bouton de test.
 - **Connexion refusée** (HTTP 401 ou 403) : l'intégration s'arrête et le
   dit ; plus rien n'est envoyé de lui-même avec ces identifiants, même après un redémarrage (un essai après un redémarrage seulement si `/data` est illisible). Enregistrez d'autres identifiants (toujours essayés, à la
-  lecture suivante), ou cliquez sur « Tester la connexion » pour un nouvel
+  lecture suivante ; les mêmes, enregistrés à nouveau, restent arrêtés), ou cliquez sur « Tester la connexion » pour un nouvel
   essai (pas avant l'intervalle).
 - **smart-me demande d'attendre** (HTTP 429 ou 5xx) : toutes les lectures
   se mettent en pause, de 1 minute (doublée à chaque nouvelle réponse) à 6
@@ -70,11 +76,18 @@ comptés dans l'état, pas lus.
   redémarrage. Une panne réseau ou une réponse inattendue : nouvel essai
   après l'intervalle, doublé jusqu'à 1 heure.
 - **Valeurs fraîches seulement** : smart-me date les valeurs de chaque
-  compteur (sa dernière connexion au cloud). La même date deux fois : rien
-  n'est renvoyé. Plus de 15 minutes sur l'horloge de smart-me : la puissance
-  et les tensions ne sont pas envoyées, les compteurs si. Plus de 2 heures,
-  ou un appareil désactivé chez smart-me : rien de lui n'est envoyé. Sans
-  date lisible de smart-me, les valeurs ne sont pas déclarées anciennes.
+  compteur (sa dernière connexion au cloud). Une date égale à la dernière
+  vue, ou plus ancienne : rien n'est renvoyé ; la dernière date vue est
+  gardée dans `/data` (clé salée), donc un redémarrage ne renvoie pas la
+  même lecture (un appareil recréé reçoit les valeurs du moment, dans les
+  limites d'âge ci-dessous). Plus de 15 minutes sur l'horloge de smart-me :
+  la puissance et les tensions ne sont pas envoyées, les compteurs si. Plus
+  de 2 heures, ou un appareil désactivé chez smart-me : rien de lui n'est
+  envoyé. Sans date lisible (nulle, absente, sans fuseau, ou loin dans le
+  futur) ou sans l'en-tête `Date` de smart-me, l'âge est inconnu : la
+  puissance et les tensions ne sont pas envoyées, les compteurs seulement
+  par leurs propres contrôles (la garde de l'index, jamais en baisse), et
+  l'état le dit.
 - 280 valeurs par minute au plus sont envoyées à Gladys (sa limite est 300).
 - Si Gladys ne peut pas donner la configuration à une connexion, l'état le
   dit et elle est redemandée (10 s, doublé jusqu'à 5 minutes).
@@ -113,10 +126,13 @@ autres valeurs continuent. L'état le dit.
 deux marques de 8 bits des identifiants refusés seulement (effacées au
 premier succès ; deux identifiants différents les partagent une fois sur
 65 536 : après un redémarrage, le bouton de test ou un nouvel
-enregistrement les essaie alors), et la référence de chaque index de
-consommation sous une clé salée. Jamais le mot de passe, le nom
-d'utilisateur, un numéro de série ni un identifiant d'appareil. Les journaux
-et l'état ne contiennent que nos propres mots.
+enregistrement les essaie alors), la référence et le registre de chaque
+index de consommation, et la dernière date de valeurs vue de chaque compteur
+(ou une courte empreinte d'une date illisible), sous des clés salées. Jamais
+le mot de passe, le nom d'utilisateur, un numéro de série ni un identifiant
+d'appareil. Les journaux et l'état ne contiennent que nos propres mots, à
+une exception : l'état d'un index retenu affiche le nom du compteur donné
+chez smart-me (nettoyé, 30 caractères au plus).
 
 ## Limites
 

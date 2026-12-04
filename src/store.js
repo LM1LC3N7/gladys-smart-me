@@ -11,7 +11,12 @@
 //   never more than 16 bits (a short password must not be found back by brute
 //   force from /data);
 // - `indexes`: by a salted key of the index feature, the guard (reference
-//   and value held).
+//   and value held) and its `source`, the register it reads ('import' or
+//   'total'), decided once;
+// - `seen`: by a salted key of the meter, the last `valueDate` seen (`at`,
+//   ms, or `text`, a short hash of a date that cannot be read) and the time
+//   it changed (`changedAt`): the same reading is never published again
+//   after a restart.
 // Never a password, a user name, a serial number nor a device id. A small
 // JSON file written through a temporary file and a rename (0600), one save
 // after the other.
@@ -139,13 +144,18 @@ const hmac = (salt, label, parts) =>
 /**
  * The two tags of refused credentials: 8 bits each, under two labels. Two
  * different credentials share both once in 65,536: a restart then keeps them
- * stopped until the test button or a new save (in the process, credentials
- * typed again are always tried: src/app.js compares the values themselves).
+ * stopped until the test button or a save of other credentials (in the
+ * process, other credentials are always tried: src/app.js compares the
+ * values themselves).
  */
 export const refusedTags = (salt, config) => [
   hmac(salt, 'refused-a', [config.username, config.password])[0],
   hmac(salt, 'refused-b', [config.username, config.password])[0],
 ];
+
+/** The key of the last `valueDate` of a meter in /data: salted, never the meter id itself. */
+export const seenKey = (salt, meterId) =>
+  hmac(salt, 'seen', [meterId]).toString('hex').slice(0, 32);
 
 /** The key of an index feature in /data: salted, never the device id itself. */
 export const indexKey = (salt, featureId) =>

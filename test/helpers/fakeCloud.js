@@ -89,6 +89,13 @@ export function account() {
 }
 
 /**
+ * `valueDate: raw(x)` sends `x` as it is (null, a text without a zone,
+ * undefined: the key left out), instead of "now" for null.
+ */
+export const raw = (value) => ({ raw: value });
+const isRaw = (value) => value !== null && typeof value === 'object' && 'raw' in value;
+
+/**
  * `cloud.override(path, init)` may return a Response, 'timeout' or undefined
  * (the account answers). A device with `valueDate: null` is dated
  * `cloud.now()` at each answer (a meter that reports all the time).
@@ -137,7 +144,10 @@ export function createCloud(data = account()) {
         const at = new Date(cloud.now()).toISOString();
         return json(
           200,
-          d.devices.map((device) => ({ ...device, valueDate: device.valueDate ?? at })),
+          d.devices.map((device) => ({
+            ...device,
+            valueDate: isRaw(device.valueDate) ? device.valueDate.raw : (device.valueDate ?? at),
+          })),
           date,
         );
       }

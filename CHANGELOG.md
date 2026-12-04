@@ -17,8 +17,13 @@ the notes of the version's GitHub Release.
   energy monitoring and guarded (never 0, jumps and drops held, a jump
   accepted in two clicks), tariff and export registers, power and voltage per
   phase. Read-only.
-- Fresh values only: dated by smart-me, measured on its clock; the same date
-  is never sent twice.
+- Fresh values only: dated by smart-me, measured on its clock; a date not
+  after the last one seen (kept in `/data`) is never sent again, restarts
+  included; without a readable date or the `Date` header of smart-me, no
+  power nor voltage is sent (age unknown).
+- The register of the consumption index (import or total) is chosen once and
+  kept in `/data` with its guard: never mixed after a restart or new
+  credentials; a read without it sends no index.
 - Pace kept across restarts, pauses on 429/5xx, refused credentials stopped
   (two 8-bit tags in `/data`), `/data` read without blocking and never
   overwritten when unreadable.

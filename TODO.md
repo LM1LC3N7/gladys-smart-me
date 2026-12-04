@@ -24,9 +24,6 @@
       on every answer (the age of the values uses it).
 - [ ] Any rate limit of the API (none documented in the OpenAPI file; one
       request a minute by default).
-- [ ] After a restart, the first read decides `importRegister` again from
-      the values: a meter whose import register is missing in that one read
-      would feed the total, then switch (held by the guard if they differ).
 
 ## Later (not in v1)
 
@@ -58,7 +55,8 @@
   `gladys-smart-me/<version> (+repo)`, never an app's.
 - **Refused credentials**: 401 or 403 on `/Devices` (the only route) is
   final. In the process, the session of those credentials carries it, so
-  credentials saved again are always tried (a new session). /data keeps two
+  other credentials saved are always tried (a new session); the same ones
+  saved again stay refused (the test button gives one try). /data keeps two
   8-bit tags (two labels, salted HMAC), erased at the first success; after a
   restart they stop only the credentials of the start (one in 65,536 false
   match, the test button still tries).
@@ -71,15 +69,26 @@
   (as gladys-inexogy). Tariffs and export: plain sensors that never go down
   (a lower value is not sent).
 - **Freshness**: `valueDate` against the `Date` header: > 15 min no live
-  values, > 2 h (or `isEnabled: false`) nothing; the same `valueDate` twice
-  is not published again (kept in memory only: after a restart the values,
-  if fresh, are sent once more, which is right after `forgetPublishedStates`).
+  values, > 2 h (or `isEnabled: false`) nothing; a `valueDate` not after the
+  last one seen is not published (kept in /data under a salted key with the
+  time it changed, forgotten 30 days after; a date that cannot be read is
+  compared by a short hash of its text). Age unknown (`valueDate` null,
+  absent, without a zone or more than 15 min ahead; no `Date` header): no
+  live value, the counters through the guard and `rising` only (review r1,
+  I2/M1-M3). A device created again gets the current values (within the
+  age limits).
+- **Index register** (review r1, I1): `source` ('import' | 'total') decided
+  at the first value of the feature (import if seen in this read or earlier
+  in the process), kept in /data with the guard, never decided again; a read
+  without it sends no index. A meter on its total that shows an import
+  register later stays on the total (logged once; delete and create the
+  device again to switch): no switch through the margin of the guard.
 - **Names**: the user's own name at smart-me, cut to 30 characters, else
   "smart-me meter <last 4 digits>"; never the whole serial number.
 - **getConfig in `connected`**: retried 10 s doubled up to 5 min with a
   status, cancelled by a stop or a start.
 - **Mutants**: `scripts/mutants.json`, run one at a time with
-  `node scripts/mutants.mjs` (baseline first). Left out as equivalent: the
-  `!session.boot` test of `isRefused` (the refusal of /data is only ever
-  set for the boot session: `applyMemory`, and lifted by `doStart` when the
-  credentials change; both are mutated and killed on their own).
+  `node scripts/mutants.mjs` (baseline first). The `!session.boot` test of
+  `isRefused` is in the list, killed by a white-box test (review r1, M5).
+  The fake clock throws beyond 2,000 timers in one `advance`: a mutant
+  without pace fails, never hangs (review r1, I3).

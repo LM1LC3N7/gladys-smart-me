@@ -1,7 +1,11 @@
 // -----------------------------------------------------------------------------
 // Fake timers on a virtual clock: nothing fires by itself; `advance(ms)` moves
-// the clock and runs every timer due on the way, in order, awaiting each.
+// the clock and runs every timer due on the way, in order, awaiting each. At
+// most MAX_TIMERS per call: beyond, an error (a timer rescheduling itself
+// without pace makes a test FAIL, never hang).
 // -----------------------------------------------------------------------------
+
+export const MAX_TIMERS = 2000;
 
 export function createFakeClock(start) {
   const clock = { now: start };
@@ -19,7 +23,7 @@ export function createFakeClock(start) {
   };
   async function advance(ms) {
     const target = clock.now + ms;
-    for (let i = 0; i < 100_000; i += 1) {
+    for (let i = 0; ; i += 1) {
       let next;
       for (const [id, timer] of pending) {
         if (timer.at <= target && (!next || timer.at < next.timer.at)) {
@@ -28,6 +32,11 @@ export function createFakeClock(start) {
       }
       if (!next) {
         break;
+      }
+      if (i >= MAX_TIMERS) {
+        throw new Error(
+          `fake clock: more than ${MAX_TIMERS} timers in one advance (a timer without pace?)`,
+        );
       }
       pending.delete(next.id);
       clock.now = Math.max(clock.now, next.timer.at);
