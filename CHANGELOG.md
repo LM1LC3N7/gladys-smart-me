@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-05
+
 ### Changed
 
 - Trademark notice for smart-me and its logo (README, docs, third-party notices)
@@ -34,5 +36,6 @@ the notes of the version's GitHub Release.
   (two 8-bit tags in `/data`), `/data` read without blocking and never
   overwritten when unreadable.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-smart-me/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-smart-me/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/LM1LC3N7/gladys-smart-me/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/LM1LC3N7/gladys-smart-me/releases/tag/v0.1.1
