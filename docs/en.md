@@ -133,3 +133,5 @@ most).
 - The units are the ones the API declares per device (`activePowerUnit`,
   `counterReadingUnit`); an unknown unit is never guessed.
 - No history import, no relay, no charging station, no statistics.
+
+smart-me and its logo are trademarks of smart-me AG. This integration is unofficial and is not affiliated with, endorsed or sponsored by smart-me AG.

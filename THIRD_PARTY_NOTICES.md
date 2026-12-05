@@ -17,3 +17,5 @@ sibling integrations of the same author (`gladys-inexogy`,
 
 Runtime dependency: `@gladysassistant/integration-sdk` (Apache-2.0), installed
 by npm, not bundled here.
+
+smart-me and its logo are trademarks of smart-me AG. This integration is unofficial and is not affiliated with, endorsed or sponsored by smart-me AG.

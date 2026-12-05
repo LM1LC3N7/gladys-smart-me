@@ -31,3 +31,5 @@ npm run mutants  # mutation check of the guards (scripts/mutants.json), one at a
 ## License
 
 Apache-2.0 (see `LICENSE`). No third-party code: see `THIRD_PARTY_NOTICES.md`.
+
+smart-me and its logo are trademarks of smart-me AG. This integration is unofficial and is not affiliated with, endorsed or sponsored by smart-me AG.

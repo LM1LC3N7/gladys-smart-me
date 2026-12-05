@@ -143,3 +143,5 @@ chez smart-me (nettoyé, 30 caractères au plus).
   `counterReadingUnit`) ; une unité inconnue n'est jamais devinée.
 - Pas d'import d'historique, pas de relais, pas de borne de recharge, pas de
   statistiques.
+
+smart-me et son logo sont des marques de smart-me AG. Cette intégration est non officielle, sans lien avec smart-me AG ni approuvée par smart-me AG.
