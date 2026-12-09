@@ -1,6 +1,6 @@
 {
   "name": "gladys-smart-me",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "smart-me electricity meters for Gladys Assistant through the official smart-me cloud API: power, a guarded consumption index fed to the energy monitoring, tariffs, export, phases. Read-only.",
   "type": "module",
