@@ -36,7 +36,7 @@
 
 ## Decisions
 
-- **Logo (2026-12-05)**: none. web.smart-me.com links a press kit only on Google Drive (third-party host, not the service's own download); no brand rules found; logo not used, notice kept.
+- **Logo (2026-12-09)**: official logo taken from the header of https://web.smart-me.com (PNG); /agb-smart-me-ag/ and /impressum/ have no logo or brand rule (holder smart-me AG read in the footer); trademark notice kept.
 - **Reference**: the official OpenAPI description
   (`api.smart-me.com/swagger/v1/swagger.json`, 2026-12-04, 200, 63 paths,
   none deprecated); `GET /Devices` without credentials answers 401, the API
